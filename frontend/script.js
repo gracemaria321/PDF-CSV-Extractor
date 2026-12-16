@@ -9,11 +9,11 @@ document.addEventListener("DOMContentLoaded", () => {
   const undoStack = [];
 
   // Upload UI Elements
-  const dropZone = document.getElementById("dropZone");
-  const selectSingleBtn = document.getElementById("selectSingleBtn");
-  const selectFolderBtn = document.getElementById("selectFolderBtn");
-  const singlePdfInput = document.getElementById("singlePdfInput");
-  const folderPdfInput = document.getElementById("folderPdfInput");
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+  const folderInput = document.getElementById('folder-input');
+  const btnFiles = document.getElementById('btn-upload-files');
+  const btnFolder = document.getElementById('btn-upload-folder');
   const fileMetaCard = document.getElementById("fileMetaCard");
   const fileName = document.getElementById("fileName");
   const fileSize = document.getElementById("fileSize");
@@ -49,77 +49,115 @@ document.addEventListener("DOMContentLoaded", () => {
   const modalStatusTitle = document.getElementById("modalStatusTitle");
   const modalStatusDetail = document.getElementById("modalStatusDetail");
 
-  // --- 1. Single File & Folder Upload Handlers ---
-  selectSingleBtn.addEventListener("click", (e) => {
+   // 1. Trigger hidden inputs
+  btnFiles.addEventListener('click', (e) => {
     e.stopPropagation();
-    singlePdfInput.click();
+    fileInput.click();
   });
 
-  selectFolderBtn.addEventListener("click", (e) => {
+  btnFolder.addEventListener('click', (e) => {
     e.stopPropagation();
-    folderPdfInput.click();
+    folderInput.click();
   });
 
-  // Default click on dropzone opens single file picker
-  dropZone.addEventListener("click", () => singlePdfInput.click());
+  // Clicking anywhere else in the drop zone defaults to file picker (single or multiple)
+  dropZone.addEventListener('click', () => fileInput.click());
 
-  singlePdfInput.addEventListener("change", (e) => {
-    if (e.target.files.length > 0) handleFileSelection(e.target.files, false);
+  // 2. Handle standard file/folder input changes
+  fileInput.addEventListener('change', (e) => {
+    handleFileSelection(e.target.files, false);
   });
 
-  folderPdfInput.addEventListener("change", (e) => {
-    if (e.target.files.length > 0) handleFileSelection(e.target.files, true);
+  folderInput.addEventListener('change', (e) => {
+    handleFileSelection(e.target.files, true);
   });
 
-  dropZone.addEventListener("dragover", (e) => {
+  // 3. Handle Drag & Drop (Supports single PDF, multiple PDFs, and folders)
+  dropZone.addEventListener('dragenter', (e) => {
     e.preventDefault();
-    dropZone.classList.add("dragover");
+    dropZone.classList.add('drag-over');
   });
 
-  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
-
-  // Supports dropping either a single PDF or an entire folder
-  dropZone.addEventListener("drop", async (e) => {
+  dropZone.addEventListener('dragover', (e) => {
     e.preventDefault();
-    dropZone.classList.remove("dragover");
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+    dropZone.classList.add('drag-over');
+  });
 
-    const items = e.dataTransfer.items;
-    if (items && items.length > 0) {
-      const files = [];
-      let isFolder = false;
-
-      async function traverseEntry(entry) {
-        if (entry.isFile) {
-          const file = await new Promise((resolve) => entry.file(resolve));
-          files.push(file);
-        } else if (entry.isDirectory) {
-          isFolder = true;
-          const reader = entry.createReader();
-          const entries = await new Promise((resolve) => reader.readEntries(resolve));
-          for (const child of entries) {
-            await traverseEntry(child);
-          }
-        }
-      }
-
-      for (const item of items) {
-        const entry = item.webkitGetAsEntry();
-        if (entry) await traverseEntry(entry);
-      }
-
-      handleFileSelection(files, isFolder);
-    } else if (e.dataTransfer.files.length > 0) {
-      handleFileSelection(e.dataTransfer.files, e.dataTransfer.files.length > 1);
+  dropZone.addEventListener('dragleave', (e) => {
+    if (!dropZone.contains(e.relatedTarget)) {
+      dropZone.classList.remove('drag-over');
     }
   });
 
-  function handleFileSelection(fileList, isFolder) {
+  dropZone.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+
+    // Capture all entries synchronously before any async/await yields
+    const rootEntries = Array.from(e.dataTransfer?.items || [])
+      .map((item) => item.webkitGetAsEntry?.())
+      .filter(Boolean);
+
+    const extractedFiles = [];
+    let droppedFolderName = "";
+
+    const readAllDirectoryEntries = (dirReader) =>
+      new Promise((resolve) => {
+        const allEntries = [];
+        const readBatch = () => {
+          dirReader.readEntries((batch) => {
+            if (!batch || batch.length === 0) {
+              resolve(allEntries);
+            } else {
+              allEntries.push(...batch);
+              readBatch();
+            }
+          }, () => resolve(allEntries));
+        };
+        readBatch();
+      });
+
+    const traverseEntry = async (entry) => {
+      if (entry.isFile) {
+        const file = await new Promise((resolve) => {
+          entry.file((f) => resolve(f), () => resolve(null));
+        });
+        if (file) extractedFiles.push(file);
+      } else if (entry.isDirectory) {
+        if (!droppedFolderName) droppedFolderName = entry.name;
+        const children = await readAllDirectoryEntries(entry.createReader());
+        for (const child of children) {
+          await traverseEntry(child);
+        }
+      }
+    };
+
+    for (const entry of rootEntries) {
+      await traverseEntry(entry);
+    }
+
+    // Fallback if webkitGetAsEntry is unavailable
+    if (extractedFiles.length === 0 && e.dataTransfer?.files?.length) {
+      extractedFiles.push(...Array.from(e.dataTransfer.files));
+    }
+
+    handleFileSelection(extractedFiles, Boolean(droppedFolderName), droppedFolderName);
+  });
+
+
+  // 4. Unified File Selection & UI Update
+  function handleFileSelection(fileList, isFolder, customLabel = "") {
     const pdfs = Array.from(fileList).filter(
       (f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")
     );
 
     if (pdfs.length === 0) {
       alert("No valid PDF files found.");
+      fileInput.value = "";
+      folderInput.value = "";
       return;
     }
 
@@ -127,10 +165,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const totalMB = (pdfs.reduce((sum, f) => sum + f.size, 0) / (1024 * 1024)).toFixed(2);
 
     if (isFolder || pdfs.length > 1) {
-      const folderName = pdfs[0].webkitRelativePath
-        ? pdfs[0].webkitRelativePath.split("/")[0]
-        : "Selected Folder";
-      fileName.textContent = `${folderName} (${pdfs.length} PDFs)`;
+      const folderName =
+        customLabel ||
+        (pdfs[0].webkitRelativePath ? pdfs[0].webkitRelativePath.split("/")[0] : "Selected Files");
+      fileName.textContent = `${folderName} (${pdfs.length} PDF${pdfs.length > 1 ? "s" : ""})`;
       fileSize.textContent = `${totalMB} MB Total • Batch Mode`;
     } else {
       fileName.textContent = pdfs[0].name;
@@ -142,15 +180,17 @@ document.addEventListener("DOMContentLoaded", () => {
     processPdfBtn.disabled = false;
   }
 
+  // 5. Clear Selection (Updated to match new input IDs)
   removeFileBtn.addEventListener("click", () => {
     currentFiles = [];
-    singlePdfInput.value = "";
-    folderPdfInput.value = "";
+    fileInput.value = "";
+    folderInput.value = "";
     dropZone.classList.remove("hidden");
     fileMetaCard.classList.add("hidden");
     processPdfBtn.disabled = true;
     resetWorkspace();
   });
+
 
   function resetWorkspace() {
     extractedTables = [];
