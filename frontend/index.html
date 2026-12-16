@@ -41,25 +41,27 @@
       <section class="card upload-card">
         <h2><i class="fa-solid fa-cloud-arrow-up"></i> Document Source</h2>
         
-        <div class="drop-zone" id="dropZone">
-          <i class="fa-solid fa-file-pdf drop-icon"></i>
-          <p class="drop-title">Drag & Drop PDF or Folder here</p>
-          <p class="drop-subtitle">Or choose an upload mode below</p>
-          
-          <div class="upload-mode-buttons">
-            <button type="button" class="btn btn-secondary btn-sm" id="selectSingleBtn">
-              <i class="fa-solid fa-file"></i> Single PDF
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" id="selectFolderBtn">
-              <i class="fa-solid fa-folder-open"></i> Whole Folder
-            </button>
+        <div id="drop-zone" class="upload-box">
+          <div class="upload-content">
+            <p><strong>Drag & drop files or a folder here</strong></p>
+            <p class="subtext">Supports single PDFs, multiple PDFs, or entire directories</p>
+            
+            <!-- Unified Split Button -->
+            <div class="split-btn-group">
+              <button type="button" id="btn-upload-files" class="btn-primary">
+                Upload Files
+              </button>
+              <button type="button" id="btn-upload-folder" class="btn-secondary" title="Upload an entire folder">
+                📁 Folder
+              </button>
+            </div>
           </div>
 
           <span class="file-limits">Supports digital & scanned PDFs up to 500MB</span>
           
-          <!-- Two hidden inputs: one for single file, one for directory -->
-          <input type="file" id="singlePdfInput" accept="application/pdf" hidden />
-          <input type="file" id="folderPdfInput" webkitdirectory directory multiple hidden />
+          <!-- Hidden Native Inputs -->
+          <input type="file" id="file-input" multiple accept=".pdf" hidden />
+          <input type="file" id="folder-input" webkitdirectory directory multiple hidden />
         </div>
 
         <div class="file-meta-card hidden" id="fileMetaCard">
